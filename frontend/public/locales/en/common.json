@@ -1,0 +1,17 @@
+{
+  "common": {
+    "appName": "ShikkhaSathi",
+    "appNameBn": "শিক্ষাসাথী",
+    "language": "English",
+    "languageBn": "বাংলা",
+    "home": "Home",
+    "back": "Back",
+    "next": "Next",
+    "close": "Close",
+    "save": "Save",
+    "cancel": "Cancel",
+    "loading": "Loading...",
+    "error": "Error",
+    "success": "Success"
+  }
+}

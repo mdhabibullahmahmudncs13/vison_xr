@@ -1,0 +1,228 @@
+services:
+  # ========== FRONTEND ==========
+  frontend:
+    container_name: shikkhasathi-frontend
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "5173:5173"  # Dev server
+      - "80:80"      # Production (Nginx)
+    volumes:
+      - ./frontend:/app/frontend
+      - /app/frontend/node_modules
+    environment:
+      - VITE_API_URL=http://localhost:8000/api/v1
+      - VITE_ENVIRONMENT=development
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - shikkhasathi-network
+
+  # ========== BACKEND ==========
+  backend:
+    container_name: shikkhasathi-backend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app/backend
+    environment:
+      # Database
+      - DATABASE_URL=postgresql://shikkhasathi_user:shikkhasathi_pass@postgres:5432/shikkhasathi
+      - MONGODB_URI=mongodb://shikkhasathi_user:shikkhasathi_pass@mongo:27017/shikkhasathi
+      - REDIS_URL=redis://redis:6379/0
+      
+      # AI Services
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - CHROMADB_URL=http://chromadb:8001
+      
+      # JWT & Auth
+      - SECRET_KEY=your_secure_random_32_char_secret_key_here_12345678
+      - JWT_ALGORITHM=HS256
+      - JWT_ACCESS_TOKEN_EXPIRY_MINUTES=30
+      - JWT_REFRESH_TOKEN_EXPIRY_DAYS=7
+      
+      # Environment
+      - ENVIRONMENT=development
+      - DEBUG=true
+      - LOG_LEVEL=INFO
+      
+      # CORS
+      - CORS_ORIGINS=http://localhost:5173,http://localhost:3000
+      
+      # Email (optional)
+      - SMTP_SERVER=smtp.gmail.com
+      - SMTP_PORT=587
+      - SMTP_USERNAME=your_email@gmail.com
+      - SMTP_PASSWORD=your_app_password
+      - FROM_EMAIL=noreply@shikkhasathi.bd
+      
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+      chromadb:
+        condition: service_healthy
+    
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    
+    restart: unless-stopped
+    networks:
+      - shikkhasathi-network
+
+  # ========== POSTGRESQL ==========
+  postgres:
+    container_name: shikkhasathi-postgres
+    image: postgres:16-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_USER=shikkhasathi_user
+      - POSTGRES_PASSWORD=shikkhasathi_pass
+      - POSTGRES_DB=shikkhasathi
+    
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shikkhasathi_user"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    
+    restart: unless-stopped
+    networks:
+      - shikkhasathi-network
+
+  # ========== MONGODB ==========
+  mongo:
+    container_name: shikkhasathi-mongo
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=shikkhasathi_user
+      - MONGO_INITDB_ROOT_PASSWORD=shikkhasathi_pass
+      - MONGO_INITDB_DATABASE=shikkhasathi
+    
+    volumes:
+      - mongo_data:/data/db
+      - mongo_config:/data/configdb
+    
+    healthcheck:
+      test: ["CMD", "mongo", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    
+    restart: unless-stopped
+    networks:
+      - shikkhasathi-network
+
+  # ========== REDIS ==========
+  redis:
+    container_name: shikkhasathi-redis
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    
+    volumes:
+      - redis_data:/data
+    
+    command: redis-server --appendonly yes --requirepass shikkhasathi_redis_pass
+    
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    
+    restart: unless-stopped
+    networks:
+      - shikkhasathi-network
+
+  # ========== CHROMADB ==========
+  chromadb:
+    container_name: shikkhasathi-chromadb
+    image: ghcr.io/chroma-core/chroma:latest
+    ports:
+      - "8001:8001"
+    
+    volumes:
+      - chromadb_data:/chroma/data
+    
+    environment:
+      - ALLOW_RESET=true
+      - PERSIST_DIRECTORY=/chroma/data
+    
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/api/v1/heartbeat"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    
+    restart: unless-stopped
+    networks:
+      - shikkhasathi-network
+
+  # ========== OLLAMA (Local LLMs) ==========
+  ollama:
+    container_name: shikkhasathi-ollama
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    
+    volumes:
+      - ollama_models:/root/.ollama
+    
+    environment:
+      - OLLAMA_HOST=0.0.0.0:11434
+    
+    # Uncomment below if GPU available (NVIDIA)
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+    
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/version"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    
+    restart: unless-stopped
+    networks:
+      - shikkhasathi-network
+
+# ========== VOLUMES ==========
+volumes:
+  postgres_data:
+  mongo_data:
+  mongo_config:
+  redis_data:
+  chromadb_data:
+  ollama_models:
+
+# ========== NETWORKS ==========
+networks:
+  shikkhasathi-network:
+    driver: bridge
